@@ -216,12 +216,18 @@ def _takt_schleife() -> None:
         _wecker.clear()
 
 
+def _dunkel() -> bool:
+    sonne = store.load_config()["einstellungen"].get("sonne_entity") or "sun.sun"
+    return (ha_api.get_state(sonne) or {}).get("state") == "below_horizon"
+
+
 def _fb_ausloesen(ablauf_id: str, aktion: str) -> None:
+    dunkel = _dunkel()
     with _takt_lock:
         config = store.load_config()
         state = store.load_state()
         namen = regelung.fernbedienung(config, state, ablauf_id, aktion,
-                                       regelung._jetzt(), logbuch.eintragen)
+                                       regelung._jetzt(), logbuch.eintragen, dunkel)
         store.save_state(state)
     _LOGGER.info("Fernbedienung: %s (%s)", aktion, ", ".join(n or "" for n in namen))
     _sofort_rechnen()
@@ -232,12 +238,37 @@ def _fb_schleife() -> None:
     für einen Tastendruck zu träge. Gefragt wird nur nach den paar
     eingestellten event.-Entitäten, nicht nach allen Zuständen."""
     gesehen: dict = {}
+    runde = 0
     while True:
         try:
-            regelung.fb_auswerten(store.load_config(), gesehen, ha_api.get_state, _fb_ausloesen)
+            config = store.load_config()
+            regelung.fb_auswerten(config, gesehen, ha_api.get_state, _fb_ausloesen)
+            runde += 1
+            if runde % 2 == 0:
+                _licht_von_hand_pruefen(config)
         except Exception:  # noqa: BLE001 – die Schleife darf nicht sterben
             _LOGGER.exception("Fernbedienung abfragen fehlgeschlagen")
         time.sleep(1)
+
+
+def _licht_von_hand_pruefen(config: dict) -> None:
+    """Alle zwei Sekunden: Hat jemand morgens ein Weihnachtslicht von Hand
+    eingeschaltet? Nur für Abläufe mit „morgens ganz auf“ – damit die
+    Terrassentür nicht erst zwei Minuten später, beim nächsten Takt, aufgeht."""
+    cfg = config["einstellungen"].get("weihnachtszeit") or {}
+    lichter = [e for a in programme.ablaeufe(cfg) if a.get("morgens_hand_auf")
+               for e in a.get("lichter") or []]
+    if not lichter:
+        return
+    zustaende = {e: (ha_api.get_state(e) or {}).get("state") for e in lichter}
+    dunkel = _dunkel()
+    with _takt_lock:
+        state = store.load_state()
+        getroffen = regelung.licht_von_hand(config, state, zustaende, dunkel, regelung._jetzt())
+        store.save_state(state)
+    if getroffen:
+        _LOGGER.info("Licht morgens von Hand an: %s", ", ".join(n or "" for n in getroffen))
+        _sofort_rechnen()
 
 
 @app.route("/api/ereignisse")

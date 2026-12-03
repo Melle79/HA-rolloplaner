@@ -1,5 +1,25 @@
 # Änderungen
 
+## 3.6.0 – 03.12.2026
+
+* **Licht morgens beim Öffnen der Rollos:** „Licht an“ heißt jetzt *beim
+  Öffnen der Rollos (oder Minuten davor)*; mit 0 Minuten geht das Licht
+  zusammen mit dem ersten Rollo des Ablaufs an.
+* **Neu je Variante: „nur wenn die Sonne noch nicht aufgegangen ist“.** Öffnet
+  der Plan erst nach Sonnenaufgang (etwa an schulfreien Tagen), bleibt das
+  Licht aus.
+* **Licht aus bei Sonnenaufgang gilt auch für von Hand eingeschaltetes
+  Licht** – einmal am Vormittag, nur für die Lichter des Ablaufs.
+* **Neu je Ablauf: „Morgens bei Licht von Hand: ganz auf“** – angekreuzte
+  Rollos gehen ganz auf, wenn morgens vor Sonnenaufgang jemand ein Licht des
+  Ablaufs von Hand einschaltet (Steckdose, HA oder Fernbedienung).
+* **Neu je Ablauf: „morgens offene Rollos nicht wieder schließen“.** Mit Haken
+  zieht „aus“ an der Fernbedienung vormittags kein Rollo mehr zu, das schon
+  offen ist. Ohne Haken bleibt alles wie bisher. (Anlass: Ein Rollo, dessen
+  Plan erst spät öffnet, ging nach „aus“ am Morgen wieder zu.)
+* Alle neuen Einstellungen stehen im Ablauf-Dialog und sind ab Werk aus –
+  bestehende Abläufe ändern sich durch das Update nicht.
+
 ## 3.5.1 – 22.11.2026
 
 * **Die Rollo-Liste im Weihnachts-Ablauf ist aufgeräumt:** nur die Rollos des

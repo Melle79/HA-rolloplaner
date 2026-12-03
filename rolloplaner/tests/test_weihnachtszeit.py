@@ -497,6 +497,122 @@ def test_freie_stellung_wird_genau_gefahren():
     assert ("06:00", 61) in zeiten and [z for z in zeiten if z[1] == 61][1][0] != "06:00", zeiten
 
 
+# ------------------------------------------- Morgen nach Sonnenaufgang (3.6) ----
+
+MORGEN_DUNKEL = {"licht": "vor_oeffnen", "licht_versatz": 0, "licht_aus": "sonnenaufgang",
+                 "nur_dunkel": True, "rollos": "plan"}
+
+
+def _eg36(**extra):
+    eg = {**{k: v for k, v in STARTWERTE.items() if k != "aktiv"}, "name": "Erdgeschoss", "id": "eg",
+          "morgens": {"schultag": MORGEN_DUNKEL, "schulfrei": None},
+          "abends": {"schultag": {"licht": "sonnenuntergang", "licht_aus_zeit": "22:30", "rollos": "mit_licht"},
+                     "schulfrei": None},
+          "morgens_hand_auf": [TUER], **extra}
+    return _config_ablaeufe([eg])
+
+
+def test_morgens_licht_beim_oeffnen_bis_sonnenaufgang():
+    config = _eg36()
+    a = config["einstellungen"]["weihnachtszeit"]["ablaeufe"][0]
+    s = _sonnenstand()
+    tag = date(2026, 12, 3)
+    oeffnen = datetime(2026, 12, 3, 6, 30)
+    fenster = programme.lichtfenster(a, tag, s, oeffnen, False, False)
+    assert fenster[0] == (oeffnen, s.aufgang(tag)), fenster
+    frei = programme.lichtfenster(a, tag, s, datetime(2026, 12, 3, 10, 0), True, True)
+    assert all(f[0].hour >= 12 for f in frei), "schulfrei öffnet nach Sonnenaufgang – kein Morgenlicht"
+    zeiten = _ablauf(config, EG[0], tag)
+    assert zeiten[0] == ("06:30", 100), "keine Zwischenstellung mehr am Morgen"
+
+
+def test_licht_von_hand_erkennen():
+    config = _eg36()
+    state = {"weihnachtszeit_licht": {"light.kette": "off"}}
+    jetzt = datetime(2026, 12, 3, 5, 45)
+    regelung.licht_von_hand(config, state, {"light.kette": "off"}, True, jetzt)
+    assert regelung.licht_von_hand(config, state, {"light.kette": "on"}, True, jetzt) == ["Erdgeschoss"]
+    assert state["weihnachtszeit_hand_morgen"]["eg"].startswith("2026-12-03T05:45")
+    # vom Planer selbst geschaltet: zählt nicht
+    state2 = {"weihnachtszeit_licht": {"light.kette": "on"}, "weihnachtszeit_licht_ist": {"light.kette": "off"}}
+    assert regelung.licht_von_hand(config, state2, {"light.kette": "on"}, True, jetzt) == []
+    # hell: zählt nicht
+    state3 = {"weihnachtszeit_licht_ist": {"light.kette": "off"}}
+    assert regelung.licht_von_hand(config, state3, {"light.kette": "on"}, False, datetime(2026, 12, 3, 9, 0)) == []
+
+
+def test_terrassentuer_ganz_auf_bei_licht_von_hand():
+    config = _eg36()
+    tag = date(2026, 12, 3)
+    hand = {"eg": "2026-12-03T05:45:00"}
+    s = _sonnenstand()
+    rollo = next(r for r in config["rollos"] if r["entity_id"] == TUER)
+    lage = _lage(config)
+    lage["weihnachtszeit"]["hand_morgen"] = hand
+    lage["zustaende"].update({AUSWAHL: "24 Uhr"})
+    punkte, kal = _punkte(config, rollo), _kalender(False)
+    zeiten = [(p["zeit"], p["position"]) for p in zeitplan.tagesablauf(
+        punkte, tag, kal, s, lage["zustaende"],
+        regelung._programm_fuer(rollo, config["einstellungen"], lage, s, kal, punkte))["punkte"]]
+    assert ("05:45", 100) in zeiten, zeiten
+    # ohne Druck: wie bisher
+    lage["weihnachtszeit"]["hand_morgen"] = {}
+    ohne = [(p["zeit"], p["position"]) for p in zeitplan.tagesablauf(
+        punkte, tag, kal, s, lage["zustaende"],
+        regelung._programm_fuer(rollo, config["einstellungen"], lage, s, kal, punkte))["punkte"]]
+    assert ("05:45", 100) not in ohne
+
+
+def test_rollo_nur_mit_licht_von_hand_bricht_den_takt_nicht():
+    """Die Terrassentür steht in keinem Ablauf, nur unter „Licht von Hand:
+    ganz auf“ – der Takt darf daran nicht scheitern (3.6.0 im Test)."""
+    config = _eg36(rollos={EG[0]: 40, EG[1]: 40, EG[2]: 40})
+    rollo = next(r for r in config["rollos"] if r["entity_id"] == TUER)
+    assert programme.ablauf_von(config["einstellungen"]["weihnachtszeit"], TUER) is None
+    lage = {**_lage(config), "automatik": True, "rauch": False, "rauch_grund": "",
+            "urlaub": False, "urlaub_seit": None, "simulation": {}, "fluchtweg": {}}
+    lage["weihnachtszeit"]["heute"] = True
+    lage["weihnachtszeit"]["hand_morgen"] = {}
+    plaene = {p["id"]: p for p in config["plaene"]}
+    ergebnis = regelung._rollo_rechnen(
+        rollo, config["einstellungen"], {TUER: {"entity_id": TUER, "state": "closed",
+                                                "attributes": {"current_position": 0}}},
+        {"rollos": {}}, _kalender(False), _sonnenstand(), datetime(2026, 12, 3, 6, 0),
+        lage, plaene)
+    assert ergebnis["weihnachtszeit"] == programme.PLAN, ergebnis
+
+
+def test_licht_aus_bei_sonnenaufgang_auch_von_hand():
+    config = _eg36()
+    state = {}
+    index = {"light.kette": _licht("light.kette", "on"), "switch.terrasse": _licht("switch.terrasse", "off")}
+    aufgang = _sonnenstand().aufgang(date(2026, 12, 6))
+    with _Lichter() as l:
+        _licht_takt(config, state, aufgang - timedelta(minutes=5), index)
+        assert ("light.kette", False) not in l.befehle
+        _licht_takt(config, state, aufgang + timedelta(minutes=1), index)
+        assert ("light.kette", False) in l.befehle
+        n = len(l.befehle)
+        _licht_takt(config, state, aufgang + timedelta(minutes=3), index)
+        assert len(l.befehle) == n, "nur einmal am Tag"
+
+
+def test_morgens_zieht_aus_nichts_zu():
+    """FB „aus“ am Morgen: Licht aus, aber ein schon geöffnetes Rollo bleibt
+    offen – auch wenn sein Plan erst später öffnet (Büro 08:30)."""
+    config = _config(STARTWERTE)
+    tag = date(2026, 12, 3)
+    # Ohne Haken bleibt es wie bisher: „aus“ führt zurück zum Plan.
+    zeiten = _ablauf(config, EG[0], tag, fb=_fb("aus", datetime(2026, 12, 3, 6, 10)))
+    assert ("06:10", 0) in zeiten, zeiten
+    for a in config["einstellungen"]["weihnachtszeit"]["ablaeufe"]:
+        a["morgens_offen_lassen"] = True
+    zeiten = _ablauf(config, EG[0], tag, fb=_fb("aus", datetime(2026, 12, 3, 6, 10)))
+    assert ("06:10", 0) not in zeiten, zeiten
+    abends = _ablauf(config, EG[0], tag, fb=_fb("aus", datetime(2026, 12, 3, 18, 0)))
+    assert ("18:00", 0) in abends, abends
+
+
 # ------------------------------------------------------- Die Lichter ----
 
 class _Lichter:

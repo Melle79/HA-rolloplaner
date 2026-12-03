@@ -387,6 +387,14 @@ const UI = {
     "es.schwere.warnung":"Warnung",
     "es.schwere.hinweis":"Hinweis",
     "es.alles_gut":"Nichts aufgefallen.",
+    "pg.offen_lassen":"morgens offene Rollos nicht wieder schließen",
+    "pg.offen_lassen_hilfe":"Hat dieser Ablauf (oder die Fernbedienung, oder das Licht von Hand) ein Rollo morgens geöffnet, bleibt es bis 12 Uhr offen – „aus“ an der Fernbedienung schaltet dann nur die Lichter.",
+    "pg.offen_lassen_kurz":"morgens offen bleibt offen",
+    "pg.nur_dunkel":"nur wenn die Sonne noch nicht aufgegangen ist",
+    "pg.hand_auf":"Morgens bei Licht von Hand: ganz auf",
+    "pg.hand_auf_hilfe":"Wird das Licht dieses Ablaufs morgens vor Sonnenaufgang von Hand eingeschaltet (Steckdose oder Fernbedienung), gehen diese Rollos ganz auf. Ein offenes Rollo wird nie zugezogen.",
+    "pg.hand_auf_kurz":"Licht von Hand morgens: {n} ganz auf",
+    "pg.k_nur_dunkel":"(nur solange dunkel)",
     "pg.rollos_woanders":"{n} weitere Rollos sind schon in „{name}“.",
     "pg.lichter_woanders":"{n} passende sind schon in „{name}“.",
     "pg.jetzt_kurz":"jetzt {n} %",
@@ -423,7 +431,7 @@ const UI = {
     "pg.v_morgen_frei":"morgen frei",
     "pg.wie_schultag":"wie am Schultag",
     "pg.a.aus":"kein Licht",
-    "pg.a.vor_oeffnen":"vor dem Öffnen",
+    "pg.a.vor_oeffnen":"beim Öffnen der Rollos (oder Minuten davor)",
     "pg.a.uhrzeit":"um Uhrzeit",
     "pg.a.sonnenaufgang":"bei Sonnenaufgang",
     "pg.a.sonnenuntergang":"bei Sonnenuntergang",
@@ -606,6 +614,14 @@ const UI = {
     "es.schwere.warnung":"Warning",
     "es.schwere.hinweis":"Note",
     "es.alles_gut":"Nothing stands out.",
+    "pg.offen_lassen":"don't close shutters again in the morning once open",
+    "pg.offen_lassen_hilfe":"If this routine (or the remote, or lights switched on by hand) opened a shutter in the morning, it stays open until noon – “off” on the remote then only switches the lights.",
+    "pg.offen_lassen_kurz":"opened in the morning stays open",
+    "pg.nur_dunkel":"only if the sun has not risen yet",
+    "pg.hand_auf":"Lights on by hand in the morning: fully open",
+    "pg.hand_auf_hilfe":"When this routine's lights are switched on by hand before sunrise (socket or remote), these shutters open fully. An open shutter is never closed.",
+    "pg.hand_auf_kurz":"lights on by hand in the morning: {n} fully open",
+    "pg.k_nur_dunkel":"(only while dark)",
     "pg.rollos_woanders":"{n} more shutters are already in “{name}”.",
     "pg.lichter_woanders":"{n} matching ones are already in “{name}”.",
     "pg.jetzt_kurz":"now {n} %",
@@ -642,7 +658,7 @@ const UI = {
     "pg.v_morgen_frei":"day off tomorrow",
     "pg.wie_schultag":"same as school day",
     "pg.a.aus":"no lights",
-    "pg.a.vor_oeffnen":"before opening",
+    "pg.a.vor_oeffnen":"when the shutters open (or minutes before)",
     "pg.a.uhrzeit":"at a time",
     "pg.a.sonnenaufgang":"at sunrise",
     "pg.a.sonnenuntergang":"at sunset",
@@ -1199,7 +1215,9 @@ function zeichneProgramme(){
       if (f) zeilen.push(t(schl) + " (" + t(teil === "morgens" ? "pg.v_schulfrei" : "pg.v_morgen_frei") + "): " + varianteText(teil, {...s, ...f}));
     }
     if (a.frueher_schliessen) zeilen.push(t("pg.frueher_kurz"));
+    if (a.morgens_offen_lassen) zeilen.push(t("pg.offen_lassen_kurz"));
     if (a.fernbedienung?.an || a.fernbedienung?.aus) zeilen.push(t("pg.fb_kurz"));
+    if ((a.morgens_hand_auf || []).length) zeilen.push(t("pg.hand_auf_kurz", {n: a.morgens_hand_auf.map((e) => { const r = (BERICHT?.rollos || []).find((x) => x.entity_id === e); return r ? zeilenname(r) : e; }).join(", ")}));
     return zeilen.join("\n");
   };
   const karten = abl.map((a, i) => `<div class="punktkarte"><div class="zeile" style="align-items:center; justify-content:space-between">
@@ -1325,12 +1343,12 @@ $("#programme").addEventListener("change", (ev) => {
    gehört höchstens zu einem Ablauf; was anderswo vergeben ist, steht
    ausgegraut mit dem Namen des Ablaufs da. */
 const STANDARD_MORGEN = {licht: "vor_oeffnen", licht_zeit: "06:00", licht_versatz: 30, licht_aus: "oeffnen",
-  licht_aus_zeit: "07:30", licht_aus_versatz: 0, rollos: "mit_licht", rollos_zeit: "06:00", rollos_versatz: 0};
+  licht_aus_zeit: "07:30", licht_aus_versatz: 0, rollos: "mit_licht", rollos_zeit: "06:00", rollos_versatz: 0, nur_dunkel: false};
 const STANDARD_ABEND = {licht: "sonnenuntergang", licht_zeit: "17:00", licht_versatz: 0, licht_aus_zeit: "22:30",
   rollos: "mit_licht", rollos_zeit: "17:00", rollos_versatz: 0};
 const STANDARD_ABLAUF = {id: "", name: "", morgens: {schultag: {...STANDARD_MORGEN}, schulfrei: null},
-  abends: {schultag: {...STANDARD_ABEND}, schulfrei: null}, frueher_schliessen: false,
-  fernbedienung: {an: "", aus: ""}, lichter: [], rollos: {}};
+  abends: {schultag: {...STANDARD_ABEND}, schulfrei: null}, frueher_schliessen: false, morgens_offen_lassen: false,
+  fernbedienung: {an: "", aus: ""}, morgens_hand_auf: [], lichter: [], rollos: {}};
 /* Abläufe aus 3.2 (Licht an/aus, „vor freien Tagen“, Vorlauf) wie im Backend übertragen. */
 function ablaufNeu(a){
   if (a.morgens && a.abends) return a;
@@ -1355,14 +1373,15 @@ function xAblaeufe(){
 function wannText(art, zeit, versatz){
   const v = Number(versatz || 0);
   if (art === "uhrzeit") return zeit;
-  if (art === "vor_oeffnen") return t("pg.w_vor_oeffnen", {n: v});
+  if (art === "vor_oeffnen") return v ? t("pg.w_vor_oeffnen", {n: v}) : t("pg.w_oeffnen");
   if (art === "oeffnen") return t("pg.w_oeffnen");
   if (art === "mit_licht") return t("pg.w_mit_licht");
   return t("ed." + art) + (v ? ` ${v > 0 ? "+" : ""}${v} min` : "");
 }
 function varianteText(teil, v){
   if (teil === "morgens"){
-    const licht = v.licht === "aus" ? t("pg.k_kein_licht") : t("pg.k_licht", {an: wannText(v.licht, v.licht_zeit, v.licht_versatz), aus: wannText(v.licht_aus, v.licht_aus_zeit, v.licht_aus_versatz)});
+    const licht = (v.licht === "aus" ? t("pg.k_kein_licht") : t("pg.k_licht", {an: wannText(v.licht, v.licht_zeit, v.licht_versatz), aus: wannText(v.licht_aus, v.licht_aus_zeit, v.licht_aus_versatz)}))
+      + (v.nur_dunkel && v.licht !== "aus" ? " " + t("pg.k_nur_dunkel") : "");
     const rollos = v.rollos === "plan" ? t("pg.k_rollos_plan") : t("pg.k_rollos_um", {wann: wannText(v.rollos, v.rollos_zeit, v.rollos_versatz)});
     return licht + " · " + rollos;
   }
@@ -1393,7 +1412,8 @@ function blockHTML(a, teil, tag){
     <div class="zeile" style="align-items:center"><span class="leise" style="min-width:110px">${esc(t("pg.licht_an_kurz"))}</span>
       ${art("licht", morgens ? ["aus","vor_oeffnen","uhrzeit","sonnenaufgang"] : ["aus","sonnenuntergang","daemmerung","uhrzeit"])}${zusatz(v.licht, "licht_zeit", "licht_versatz")}</div>
     ${v.licht === "aus" ? "" : morgens
-      ? `<div class="zeile" style="align-items:center"><span class="leise" style="min-width:110px">${esc(t("pg.licht_aus_kurz"))}</span>${art("licht_aus", ["oeffnen","uhrzeit","sonnenaufgang"])}${zusatz(v.licht_aus, "licht_aus_zeit", "licht_aus_versatz")}</div>`
+      ? `<div class="zeile" style="align-items:center"><span class="leise" style="min-width:110px">${esc(t("pg.licht_aus_kurz"))}</span>${art("licht_aus", ["oeffnen","uhrzeit","sonnenaufgang"])}${zusatz(v.licht_aus, "licht_aus_zeit", "licht_aus_versatz")}</div>
+        <label class="haken"><input type="checkbox" data-v="${feld("nur_dunkel")}" ${v.nur_dunkel ? "checked" : ""} ${wie ? "disabled" : ""}>${esc(t("pg.nur_dunkel"))}</label>`
       : ""}
     ${morgens ? "" : `<div class="zeile" style="align-items:center"><span class="leise" style="min-width:110px">${esc(t("pg.licht_aus"))}</span>
       <input type="time" data-v="${feld("licht_aus_zeit")}" value="${esc(v.licht_aus_zeit)}" ${wie ? "disabled" : ""}></div>`}
@@ -1470,7 +1490,13 @@ async function ablaufDialog(i){
       <p class="leise klein">${esc(t("pg.fb_hilfe"))}</p>
       <label class="haken"><input type="checkbox" data-a="frueher_schliessen" ${a.frueher_schliessen ? "checked" : ""}>${esc(t("pg.frueher"))}</label>
       <p class="leise klein">${esc(t("pg.frueher_hilfe"))}</p>
+      <label class="haken"><input type="checkbox" data-a="morgens_offen_lassen" ${a.morgens_offen_lassen ? "checked" : ""}>${esc(t("pg.offen_lassen"))}</label>
+      <p class="leise klein">${esc(t("pg.offen_lassen_hilfe"))}</p>
       ${rolloAbschnitt(a, vergeben)}
+      <h2 style="margin-top:14px">${esc(t("pg.hand_auf"))}</h2>
+      <p class="leise klein" style="margin-bottom:6px">${esc(t("pg.hand_auf_hilfe"))}</p>
+      <div class="hakenliste">${rollosSortiert().filter((r) => (rolloCfg(r.entity_id) || {}).betriebsart !== "von_hand").map((r) =>
+        `<label class="haken"><input type="checkbox" data-a-hand="${esc(r.entity_id)}" ${(a.morgens_hand_auf || []).includes(r.entity_id) ? "checked" : ""}><span>${esc(zeilenname(r))}</span></label>`).join("")}</div>
       <h2 style="margin-top:14px">${esc(t("pg.lichter"))}</h2>
       <div class="liste">${(a.lichter || []).map((eid) => `<div><span class="n">${esc(lichtName(eid))}<br><span class="grau" style="font-size:.75rem">${esc(eid)}</span></span>
         <button type="button" class="knopf klein" data-a-licht-weg="${esc(eid)}">${esc(t("knopf.entfernen"))}</button></div>`).join("") || `<p class="leise klein">${esc(t("pg.lichter_leer"))}</p>`}</div>
@@ -1493,10 +1519,11 @@ async function ablaufDialog(i){
     if (el.dataset.v){
       const [teil, tag, feld] = el.dataset.v.split(".");
       if (tag === "schulfrei" && !a[teil].schulfrei) a[teil].schulfrei = kopie(a[teil].schultag);
-      a[teil][tag][feld] = el.type === "number" ? Number(el.value) : el.value;
+      a[teil][tag][feld] = el.type === "number" ? Number(el.value) : el.type === "checkbox" ? el.checked : el.value;
       if (["licht", "licht_aus", "rollos"].includes(feld)) zeichne();
     }
     if (el.dataset.fb){ a.fernbedienung = {...(a.fernbedienung || {an: "", aus: ""}), [el.dataset.fb]: el.value}; }
+    if (el.dataset.aHand){ const s = new Set(a.morgens_hand_auf || []); el.checked ? s.add(el.dataset.aHand) : s.delete(el.dataset.aHand); a.morgens_hand_auf = [...s]; }
     if (el.dataset.wie){ const teil = el.dataset.wie; a[teil].schulfrei = el.checked ? null : kopie(a[teil].schultag); zeichne(); }
     if (el.dataset.aRollo){ a.rollos = a.rollos || {}; const v = el.value, eid = el.dataset.aRollo;
       if (v === "plan") delete a.rollos[eid];

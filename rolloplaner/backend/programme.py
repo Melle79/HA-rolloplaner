@@ -57,6 +57,8 @@ STANDARD_MORGEN = {
     "rollos": "mit_licht",        # "plan" | "mit_licht" | "uhrzeit" | "sonnenaufgang"
     "rollos_zeit": "06:00",
     "rollos_versatz": 0,
+    # Licht nur, wenn es beim Einschalten noch dunkel ist (vor Sonnenaufgang).
+    "nur_dunkel": False,
 }
 STANDARD_ABEND = {
     "licht": "sonnenuntergang",   # "aus" | "sonnenuntergang" | "daemmerung" | "uhrzeit"
@@ -83,6 +85,12 @@ STANDARD_ABLAUF = {
     "frueher_schliessen": False,
     # Fernbedienung: je eine event.-Entität für „an“ und „aus“ (leer = keine)
     "fernbedienung": {"an": "", "aus": ""},
+    # Rollos, die ganz aufgehen, wenn morgens (noch dunkel) jemand das Licht
+    # dieses Ablaufs von Hand einschaltet – an der Steckdose oder per Taste.
+    "morgens_hand_auf": [],
+    # Morgens zieht dieser Ablauf ein Rollo, das er (oder die Fernbedienung)
+    # schon geöffnet hat, vor 12 Uhr nicht wieder zu – auch nicht bei „aus“.
+    "morgens_offen_lassen": False,
     "lichter": [],                 # light.* / switch.*
     "rollos": {},                  # entity_id → "plan" | "offen" | 0..99
 }
@@ -300,7 +308,29 @@ def morgen(cfg: dict, tag: date, sonnenstand, oeffnen: datetime | None,
                        tag, sonnenstand)
     if an is None or aus is None or aus <= an:
         return None
+    if v.get("nur_dunkel") and sonnenstand is not None:
+        aufgang = sonnenstand.zeitpunkt("sonnenaufgang", tag)
+        if aufgang is not None and an >= aufgang:
+            return None
     return an, aus
+
+
+def hand_auf_punkt(seit_iso: str | None, tag: date, punkte, zu,
+                   texte: dict | None = None) -> list[tuple[datetime, dict]]:
+    """Licht morgens von Hand an → dieses Rollo ganz auf (nur anheben)."""
+    if not seit_iso:
+        return []
+    try:
+        seit = datetime.fromisoformat(seit_iso)
+    except ValueError:
+        return []
+    if seit.date() != tag:
+        return []
+    normal = _stand(punkte, seit, zu)
+    if normal is not None and normal >= 100:
+        return []
+    return [(seit, {**_punkt(100, (texte or {}).get("hand_auf", "Licht von Hand: ganz auf")),
+                    "quelle": "licht_von_hand"})]
 
 
 def morgen_rollo(cfg: dict, tag: date, sonnenstand, eigenes_oeffnen: datetime | None,
@@ -402,6 +432,7 @@ def umbauen(cfg: dict, wert, tag: date, punkte: list[tuple[datetime, dict]],
                                     texte.get("aus", "Weihnachtszeit: Licht aus"))))
     else:
         out = list(punkte)
+    offen_lassen = bool(cfg.get("morgens_offen_lassen"))
     frueh = morgen_rollo(cfg, tag, sonnenstand, erstes_oeffnen(punkte), heute_frei)
     if frueh is not None and (wert != OFFEN or (variante(cfg, "morgens", heute_frei).get("rollos")
                                                  not in ("plan", "mit_licht"))):
@@ -409,13 +440,28 @@ def umbauen(cfg: dict, wert, tag: date, punkte: list[tuple[datetime, dict]],
         if normal is None or normal < ziel:
             out.append((frueh, _punkt(ziel, texte.get(
                 "morgen", "Weihnachtszeit: {n} %").format(n=ziel))))
-    out += fernbedienung_punkt(fb, tag, punkte, zu, ziel, texte)
+            if offen_lassen:
+                out = _morgens_nicht_tiefer(out, frueh, ziel)
+    fbp = fernbedienung_punkt(fb, tag, punkte, zu, ziel, texte, offen_lassen)
+    out += fbp
+    if offen_lassen and fbp and int(fbp[0][1].get("position", 0)) >= ziel:
+        out = _morgens_nicht_tiefer(out, fbp[0][0], ziel)
     out.sort(key=lambda p: p[0])
     return out
 
 
+def _morgens_nicht_tiefer(punkte, ab: datetime, stellung: int):
+    """„Morgens offene Rollos nicht wieder schließen“: nach ``ab`` und vor
+    12 Uhr fällt jeder Punkt weg, der tiefer als ``stellung`` führe."""
+    if ab.time() >= time(12, 0):
+        return punkte
+    return [(z, e) for z, e in punkte
+            if not (ab < z and z.time() < time(12, 0) and z.date() == ab.date()
+                    and int(e.get("position", 100)) < stellung)]
+
+
 def fernbedienung_punkt(fb: dict | None, tag: date, punkte, zu, ziel: int,
-                        texte: dict) -> list[tuple[datetime, dict]]:
+                        texte: dict, offen_lassen: bool = False) -> list[tuple[datetime, dict]]:
     """Der Tastendruck an der Fernbedienung als Schaltpunkt.
 
     „an“: auf die Weihnachtsstellung – aber nur, wenn der Plan das Rollo
@@ -430,6 +476,10 @@ def fernbedienung_punkt(fb: dict | None, tag: date, punkte, zu, ziel: int,
     except ValueError:
         return []
     if seit.date() != tag:
+        return []
+    if offen_lassen and fb.get("modus") != "an" and seit.time() < time(12, 0):
+        # „Morgens offene Rollos nicht wieder schließen“: „aus“ schaltet dann
+        # nur die Lichter, ein schon geöffnetes Rollo bleibt offen.
         return []
     normal = _stand(punkte, seit, zu)
     if fb.get("modus") == "an":

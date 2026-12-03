@@ -709,6 +709,8 @@ def _variante_pruefen(roh, teil: str, name: str, darf_leer: bool):
         v[schluessel] = wert
     for schluessel in versatz:
         v[schluessel] = int(_zahl(v.get(schluessel) or 0, f"{name} – Minuten", -240, 240))
+    if "nur_dunkel" in vorgabe:
+        v["nur_dunkel"] = bool(v.get("nur_dunkel"))
     return {k: v[k] for k in vorgabe}
 
 
@@ -722,6 +724,9 @@ def _ablauf_pruefen(roh: dict, nummer: int) -> dict:
         a[teil] = {"schultag": _variante_pruefen(block.get("schultag"), teil, a["name"], False),
                    "schulfrei": _variante_pruefen(block.get("schulfrei"), teil, a["name"], True)}
     a["frueher_schliessen"] = bool(a.get("frueher_schliessen"))
+    a["morgens_offen_lassen"] = bool(a.get("morgens_offen_lassen"))
+    a["morgens_hand_auf"] = list(dict.fromkeys(
+        str(e).strip() for e in (a.get("morgens_hand_auf") or []) if str(e).strip().startswith("cover.")))
     fb = a.get("fernbedienung") or {}
     a["fernbedienung"] = {rolle: (str(fb.get(rolle) or "").strip()
                                   if str(fb.get(rolle) or "").strip().startswith("event.") else "")

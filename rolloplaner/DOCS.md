@@ -74,10 +74,14 @@ mit denselben Fahrten.
 einen **Abend**, jeweils mit Umschalter:
 
 * **Morgens: Schultag | schulfrei** – zählt, ob *heute* Schule ist.
-  * *Licht an:* kein Licht · x Minuten vor dem Öffnen · um Uhrzeit · bei
-    Sonnenaufgang ± Minuten
+  * *Licht an:* kein Licht · beim Öffnen der Rollos (oder x Minuten davor) ·
+    um Uhrzeit · bei Sonnenaufgang ± Minuten
+  * *nur wenn die Sonne noch nicht aufgegangen ist* (seit 3.6) – liegt das
+    Einschalten nach Sonnenaufgang, bleibt das Licht an diesem Morgen aus.
+    Praktisch für schulfreie Tage, an denen der Plan erst spät öffnet.
   * *Licht aus:* beim Öffnen der Rollos · um Uhrzeit · bei Sonnenaufgang ±
-    Minuten
+    Minuten. Bei „Sonnenaufgang“ geht das Licht dann auch aus, wenn es von
+    Hand oder per Fernbedienung eingeschaltet wurde.
   * *Rollos auf ihre Stellung:* normaler Plan · mit dem Licht · um Uhrzeit ·
     bei Sonnenaufgang ± Minuten – das darf vor dem normalen Öffnen liegen;
     danach öffnet der Plan wie gewohnt.
@@ -104,6 +108,18 @@ einen **Abend**, jeweils mit Umschalter:
   Stellungen übernehmen* macht das für alle Rollos des Ablaufs mit eigener
   Stellung. Erst *Speichern* übernimmt.
 * **Darf früher schließen** – Standard aus.
+* **Morgens offene Rollos nicht wieder schließen** (seit 3.6) – Standard aus.
+  Mit Haken bleibt ein Rollo, das der Ablauf, die Fernbedienung oder das Licht
+  von Hand morgens geöffnet hat, bis 12 Uhr offen; „aus“ an der
+  Fernbedienung schaltet dann vormittags nur die Lichter. Ohne Haken führt
+  „aus“ wie bisher zurück zum Plan – und das kann ein Rollo, dessen Plan erst
+  später öffnet, wieder schließen.
+* **Morgens bei Licht von Hand: ganz auf** (seit 3.6) – Rollos zum Ankreuzen.
+  Schaltet jemand morgens vor Sonnenaufgang ein Licht des Ablaufs von Hand ein
+  (an der Steckdose, in HA oder mit der Fernbedienung), gehen diese Rollos
+  ganz auf. Das Rollo muss dafür nicht im Ablauf stehen; ein offenes Rollo
+  wird nie zugezogen. Was der Planer selbst einschaltet, zählt nicht als
+  „von Hand“.
 
 **Fernbedienung (seit 3.4).** Jedem Ablauf lässt sich eine Fernbedienung
 zuordnen – je eine Taste (`event.`-Entität) für „an“ und „aus“:

@@ -481,7 +481,8 @@ def _programm_texte() -> dict:
             "aus": sprache.t("prog.weihnacht_aus"),
             "morgen": sprache.t("prog.weihnacht_morgen"),
             "fb_an": sprache.t("prog.fb_an"),
-            "fb_aus": sprache.t("prog.fb_aus")}
+            "fb_aus": sprache.t("prog.fb_aus"),
+            "hand_auf": sprache.t("prog.hand_auf")}
 
 
 def _programm_fuer(rollo: dict, einstellungen: dict, lage: dict, sonnenstand,
@@ -492,11 +493,13 @@ def _programm_fuer(rollo: dict, einstellungen: dict, lage: dict, sonnenstand,
     Zeitplan genau wie ohne Programm; das ist die Gewähr dafür, dass sich am
     Verhalten der übrigen Rollos nichts ändert.
     """
-    ablauf = programme.ablauf_von(einstellungen.get("weihnachtszeit") or {},
-                                  rollo["entity_id"])
-    if ablauf is None:
+    cfg_w = einstellungen.get("weihnachtszeit") or {}
+    ablauf = programme.ablauf_von(cfg_w, rollo["entity_id"])
+    hand = next((a for a in programme.ablaeufe(cfg_w)
+                 if rollo["entity_id"] in (a.get("morgens_hand_auf") or [])), None)
+    if ablauf is None and hand is None:
         return None
-    wert = programme.stellung(ablauf, rollo["entity_id"])
+    wert = programme.stellung(ablauf, rollo["entity_id"]) if ablauf else programme.PLAN
     aktiv_am = lage["weihnachtszeit"]["aktiv_am"]
     zu = int(rollo.get("position_zu", 0))
     texte = _programm_texte()
@@ -516,9 +519,19 @@ def _programm_fuer(rollo: dict, einstellungen: dict, lage: dict, sonnenstand,
         morgen_frei = (kalender.fuer(tag + timedelta(days=1), tag)
                        if kalender is not None else None)
         heute_frei = kalender.fuer(tag, tag) if kalender is not None else None
-        fb = (lage["weihnachtszeit"].get("fb") or {}).get(ablauf.get("id"))
-        return programme.umbauen(ablauf, wert, tag, tagespunkte, sonnenstand, zu, texte,
-                                 start, morgen_frei, heute_frei, fb)
+        out = tagespunkte
+        if ablauf is not None:
+            fb = (lage["weihnachtszeit"].get("fb") or {}).get(ablauf.get("id"))
+            out = programme.umbauen(ablauf, wert, tag, tagespunkte, sonnenstand, zu, texte,
+                                    start, morgen_frei, heute_frei, fb)
+        if hand is not None:
+            seit = (lage["weihnachtszeit"].get("hand_morgen") or {}).get(hand.get("id"))
+            extra = programme.hand_auf_punkt(seit, tag, tagespunkte, zu if start is None else start, texte)
+            if extra:
+                out = sorted(list(out) + extra, key=lambda p: p[0])
+                if hand.get("morgens_offen_lassen"):
+                    out = programme._morgens_nicht_tiefer(out, extra[0][0], 100)
+        return out
     return umbau
 
 
@@ -530,8 +543,11 @@ def _weihnachtslage(einstellungen: dict, state: dict, jetzt: datetime) -> dict:
 
     def aktiv_am(tag):
         return programme.aktiv_am(cfg, tag, hand)
+    morgen = state.get("weihnachtszeit_hand_morgen") or {}
+    for kennung in [k for k, v in morgen.items() if not str(v).startswith(jetzt.date().isoformat())]:
+        del morgen[kennung]
     return {"aktiv_am": aktiv_am, "heute": aktiv_am(jetzt.date()), "hand": hand,
-            "fb": state.get("weihnachtszeit_fb") or {}}
+            "fb": state.get("weihnachtszeit_fb") or {}, "hand_morgen": morgen}
 
 
 def _weihnachtslichter(config: dict, einstellungen: dict, index: dict, state: dict,
@@ -552,6 +568,8 @@ def _weihnachtslichter(config: dict, einstellungen: dict, index: dict, state: di
     heute = jetzt.date()
     trockenlauf = bool(einstellungen.get("trockenlauf"))
 
+    _sonnenaufgang_aus(cfg, index, state, sonnenstand, kalender, jetzt, aktiv_am,
+                       trockenlauf, protokoll)
     # Je Ablauf seine Fenster; ein Licht in zwei Abläufen brennt, solange
     # einer von beiden es will.
     ablaeufe, soll_je_licht, alle_fenster = [], {}, []
@@ -631,7 +649,7 @@ def _fb_gilt(state: dict, ablauf_id, fenster: list, jetzt: datetime) -> bool | N
 
 
 def fernbedienung(config: dict, state: dict, ablauf_id: str, aktion: str,
-                  jetzt: datetime, protokoll) -> list[str]:
+                  jetzt: datetime, protokoll, dunkel: bool | None = None) -> list[str]:
     """Ein Tastendruck: „an“, „aus“ oder „alles_aus“.
 
     Schaltet die Lichter sofort (außer im Trockenlauf) und merkt sich den
@@ -648,6 +666,8 @@ def fernbedienung(config: dict, state: dict, ablauf_id: str, aktion: str,
     drucke = state.setdefault("weihnachtszeit_fb", {})
     for ablauf in ziele:
         drucke[ablauf["id"]] = {"modus": modus, "seit": _iso(jetzt)}
+        if modus == "an" and dunkel and jetzt.hour < 12 and ablauf.get("morgens_hand_auf"):
+            state.setdefault("weihnachtszeit_hand_morgen", {})[ablauf["id"]] = _iso(jetzt)
         for eid in ablauf.get("lichter") or []:
             if not trockenlauf:
                 ha_api.schalten(eid, modus == "an")
@@ -691,6 +711,71 @@ def fb_auswerten(config: dict, gesehen: dict, lesen, ausloesen) -> None:
                 ausloesen(ablauf.get("id"), "alles_aus")
             else:
                 ausloesen(ablauf.get("id"), "aus")
+
+
+def licht_von_hand(config: dict, state: dict, zustaende: dict, dunkel: bool,
+                   jetzt: datetime) -> list[str]:
+    """Wurde morgens ein Licht eines Ablaufs von Hand eingeschaltet?
+
+    „Von Hand“ heißt: es ging von aus auf an, ohne dass der Planer es
+    geschaltet hat. Zählt nur, solange es noch dunkel ist und der Ablauf
+    Rollos für „morgens ganz auf“ hat. Liefert die betroffenen Abläufe.
+    """
+    cfg = config["einstellungen"].get("weihnachtszeit") or {}
+    gesehen = state.setdefault("weihnachtszeit_licht_ist", {})
+    gemerkt = state.get("weihnachtszeit_licht") or {}
+    morgen = state.setdefault("weihnachtszeit_hand_morgen", {})
+    getroffen = []
+    for ablauf in programme.ablaeufe(cfg):
+        for eid in ablauf.get("lichter") or []:
+            jetzt_an = zustaende.get(eid)
+            vorher = gesehen.get(eid)
+            if jetzt_an in ("on", "off"):
+                gesehen[eid] = jetzt_an
+            if not (vorher == "off" and jetzt_an == "on"):
+                continue
+            if gemerkt.get(eid) == "on":
+                continue                       # das war der Planer selbst
+            if dunkel and jetzt.hour < 12 and ablauf.get("morgens_hand_auf") \
+                    and ablauf["id"] not in morgen:
+                morgen[ablauf["id"]] = _iso(jetzt)
+                getroffen.append(ablauf.get("name"))
+    return getroffen
+
+
+def _sonnenaufgang_aus(cfg: dict, index: dict, state: dict, sonnenstand, kalender,
+                       jetzt: datetime, aktiv_am, trockenlauf: bool, protokoll) -> None:
+    """Licht aus bei Sonnenaufgang – auch wenn es von Hand angemacht wurde.
+
+    Gilt für Abläufe, deren Morgen „aus bei Sonnenaufgang“ hat; einmal am Tag,
+    nur am Vormittag (nach einem Neustart am Nachmittag nicht nachträglich).
+    """
+    heute = jetzt.date()
+    erledigt = state.setdefault("weihnachtszeit_sa_aus", {})
+    gemerkt = state.setdefault("weihnachtszeit_licht", {})
+    for ablauf in programme.ablaeufe(cfg):
+        if not aktiv_am(heute) or erledigt.get(ablauf["id"]) == heute.isoformat():
+            continue
+        v = programme.variante(ablauf, "morgens", kalender.fuer(heute, heute))
+        if v.get("licht_aus") != "sonnenaufgang":
+            continue
+        aufgang = programme.zeit_von("sonnenaufgang", "", v.get("licht_aus_versatz"), heute, sonnenstand)
+        if aufgang is None or jetzt < aufgang:
+            continue
+        erledigt[ablauf["id"]] = heute.isoformat()
+        if jetzt.hour >= 12:
+            continue
+        (state.get("weihnachtszeit_fb") or {}).pop(ablauf["id"], None)
+        for eid in ablauf.get("lichter") or []:
+            if (index.get(eid) or {}).get("state") != "on":
+                continue
+            if not trockenlauf:
+                ha_api.schalten(eid, False)
+            gemerkt[eid] = "off"
+            protokoll(((index.get(eid) or {}).get("attributes") or {}).get("friendly_name") or eid,
+                      sprache.t("prog.licht_aus"), sprache.t("prog.sonnenaufgang_aus")
+                      + (" (Trockenlauf)" if trockenlauf else ""), eid,
+                      art="warnung" if trockenlauf else None)
 
 
 def _fruehestes_oeffnen(config: dict, ablauf: dict, kalender, sonnenstand,
@@ -843,8 +928,9 @@ def _rollo_rechnen(rollo: dict, einstellungen: dict, index: dict, state: dict,
     if programm is not None and lage["weihnachtszeit"]["heute"]:
         ablauf = programme.ablauf_von(einstellungen.get("weihnachtszeit") or {},
                                       rollo["entity_id"])
-        ergebnis["weihnachtszeit"] = programme.stellung(ablauf, rollo["entity_id"])
-        ergebnis["weihnachtszeit_ablauf"] = ablauf.get("name")
+        # Ohne eigenen Ablauf (nur „Licht von Hand: ganz auf“) bleibt es beim Plan.
+        ergebnis["weihnachtszeit"] = programme.stellung(ablauf or {}, rollo["entity_id"])
+        ergebnis["weihnachtszeit_ablauf"] = (ablauf or {}).get("name")
 
     ziel = None
     punkt_zeit = None
@@ -1353,6 +1439,12 @@ def takt(config: dict, state: dict, protokoll, wachhund_haken=None) -> dict:
             ergebnis["begruendung"] = f"Fehler: {err}"
         bericht["rollos"].append(ergebnis)
 
+    try:
+        sun = index.get(einstellungen.get("sonne_entity") or "sun.sun") or {}
+        licht_von_hand(config, state, {e: (z or {}).get("state") for e, z in index.items()},
+                       sun.get("state") == "below_horizon", jetzt)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Licht-von-Hand-Prüfung fehlgeschlagen")
     try:
         licht = _weihnachtslichter(config, einstellungen, index, state, kalender,
                                    sonnenstand, jetzt, lage, plaene, gruppe_von,
